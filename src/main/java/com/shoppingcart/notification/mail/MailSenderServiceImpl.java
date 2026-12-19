@@ -1,110 +1,62 @@
 package com.shoppingcart.notification.mail;
 
+import com.shoppingcart.notification.campaign.service.CampaignService.CampaignMail;
+import com.shoppingcart.notification.config.DeliveryEnabled;
+import com.shoppingcart.notification.config.EmailConfig;
 import com.shoppingcart.notification.invoice.dto.GeneratedFileDto;
 import jakarta.mail.MessagingException;
-import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.util.ByteArrayDataSource;
-import lombok.AllArgsConstructor;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.io.InputStream;
-import java.util.Optional;
-
-@Slf4j
 @Service
-@AllArgsConstructor
+@DeliveryEnabled
+@Slf4j
 public class MailSenderServiceImpl implements MailSenderService {
+    private final JavaMailSender mail;
+    private final String sender;
 
-    private final JavaMailSender mailSender;
+    public MailSenderServiceImpl(JavaMailSender mail, @Value("${notification.mail.sender}") String sender) {
+        this.mail = mail;
+        this.sender = sender;
+    }
 
-    @Async
-    @Override
-    public void sendSimpleMailAsync(String destination, String title, String content) {
-
+    @TransactionalEventListener
+    public void deliverCampaign(CampaignMail campaign) {
         try {
-
-            SimpleMailMessage simpleMailMessage = new SimpleMailMessage();
-            simpleMailMessage.setTo(destination);
-            simpleMailMessage.setFrom("noreply.demo.microservice@gmail.com");
-            simpleMailMessage.setSubject(title);
-            simpleMailMessage.setText(content);
-
-            log.info("Sending email: {}", simpleMailMessage);
-
-            mailSender.send(simpleMailMessage);
-
-            log.info("Mail send  ok");
-        }catch (Exception ex){
-            log.error("Ocurrio un error al enviar email",ex);
+            send(campaign.destination(), campaign.title(), campaign.body(), Optional.empty());
+        } catch (IllegalStateException ex) {
+            log.warn("La campaña se guardó, pero no se pudo entregar un mensaje.");
         }
     }
 
-    @Async
     @Override
-    public void sendHtmlMailAsync(String destination, String title, String content, Optional<GeneratedFileDto> generatedFile) {
-        final MimeMessage mimeMessage = mailSender.createMimeMessage();
-
+    public void send(String destination, String title, String html, Optional<GeneratedFileDto> attachment) {
+        if (!EmailConfig.validAddress(destination) || title == null || title.isBlank()
+                || title.length() > 200 || title.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Destinatario o asunto no válido.");
+        }
         try {
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+            var message = mail.createMimeMessage();
+            var helper = new MimeMessageHelper(message, attachment.isPresent(), "UTF-8");
+            helper.setFrom(sender);
             helper.setTo(destination);
-            helper.setFrom("noreply.demo.microservice@gmail.com");
             helper.setSubject(title);
-            helper.setText(content, true);
-
-            if(generatedFile.isPresent()){
-                ByteArrayDataSource bds = new ByteArrayDataSource(generatedFile.get().getFile().readAllBytes(), "application/pdf");
-                helper.addAttachment(generatedFile.get().getName(),bds);
+            helper.setText(html, true);
+            if (attachment.isPresent()) {
+                GeneratedFileDto pdf = attachment.get();
+                helper.addAttachment(pdf.getName(), new ByteArrayDataSource(pdf.getFile().readAllBytes(), "application/pdf"));
             }
-
-            log.info("Sending email: {}", mimeMessage);
-
-            mailSender.send(mimeMessage);
-
-            log.info("Mail: {} sent successfully", title);
-        } catch (MessagingException e) {
-            log.error("Failed to send email", e);
+            mail.send(message);
+        } catch (MessagingException | MailException ex) {
+            // JMS recibirá un error recuperable sin los datos de conexión ni del destinatario.
+            throw new IllegalStateException("No se pudo entregar la notificación.");
         }
     }
-
-    @Override
-    public void sendHtmlMailAsync(String destination, String title, String content, Optional<GeneratedFileDto> generatedFile, Optional<InputStream> optionalImageStream) {
-        final MimeMessage mimeMessage = mailSender.createMimeMessage();
-
-        try {
-            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
-            helper.setTo(destination);
-            helper.setFrom("noreply.demo.microservice@gmail.com");
-            helper.setSubject(title);
-            helper.setText(content, true);
-
-            // Si existe el archivo PDF (u otro), lo adjunta
-            if (generatedFile.isPresent()) {
-                ByteArrayDataSource bds = new ByteArrayDataSource(
-                        generatedFile.get().getFile().readAllBytes(), "application/pdf"
-                );
-                helper.addAttachment(generatedFile.get().getName(), bds);
-            }
-
-            // Si existe la imagen a incrustar, la añade como recurso embebido (inline)
-            if (optionalImageStream.isPresent()) {
-                ByteArrayDataSource imageDataSource = new ByteArrayDataSource(
-                        optionalImageStream.get(), "image/jpeg"
-                );
-                helper.addInline("imagen1", imageDataSource);  // El mismo cid que se usa en el HTML
-            }
-
-            log.info("Sending email: {}", mimeMessage);
-            mailSender.send(mimeMessage);
-            log.info("Mail: {} sent successfully", title);
-        } catch (Exception e) {
-            log.error("Failed to send email", e);
-        }
-    }
-
-
 }

@@ -1,31 +1,43 @@
+server:
+  address: 127.0.0.1
+  port: 8082
+  error:
+    include-message: never
+    include-stacktrace: never
+
 spring:
   application:
-  name: demo-notification
+    name: demo-notification
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jms.activemq.ActiveMQAutoConfiguration
+      - org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration
   jpa:
-    generate-ddl: true
-    show-sql: true
+    open-in-view: false
     hibernate:
-      ddl-auto: update
-  datasource:
-    platform: mysql
-    driver-class-name: com.mysql.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/microservicio_product_v2?serverTimezone=UTC
-    username: root
-    password: Kojinanjo1@
-active-mq:
-  broker-url: tcp://localhost:61616
-  queue: demo.queue
-  recoveryQueue: notification.recovery-queue
+      ddl-auto: none
+  sql:
+    init:
+      mode: never
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
 
+notification:
+  mail:
+    enabled: false
 
-
-
-
-
-
-server:
-  port: 8082
-
-email:
-  sender: ${SENDER:noreply.demo.microservice@gmail.com}
-  password: "oitx jbwy vfqb ycxh"
+---
+spring:
+  config:
+    activate:
+      on-profile: "!externo"
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    defer-datasource-initialization: true
+  sql:
+    init:
+      mode: always
+      data-locations: classpath:demo.sql

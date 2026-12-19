@@ -1,58 +1,47 @@
 package com.shoppingcart.notification.invoice.listener;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shoppingcart.notification.constant.AppConstant;
-import com.shoppingcart.notification.invoice.dto.GeneratedFileDto;
+import com.shoppingcart.notification.config.DeliveryEnabled;
+import com.shoppingcart.notification.config.EmailConfig;
+import com.shoppingcart.notification.config.MessageReader;
 import com.shoppingcart.notification.invoice.dto.InvoiceShoppingCartDto;
 import com.shoppingcart.notification.invoice.generator.InvoiceGenerator;
 import com.shoppingcart.notification.mail.MailSenderService;
 import com.shoppingcart.notification.util.EmailUtil;
 import jakarta.jms.JMSException;
 import jakarta.jms.Message;
+import java.math.BigDecimal;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.jms.annotation.JmsListener;
 import org.springframework.stereotype.Component;
 
-import java.util.Optional;
-
-@Slf4j
 @Component
+@DeliveryEnabled
 @RequiredArgsConstructor
 public class InvoiceShoppingCartListener {
+    private final MessageReader reader;
+    private final MailSenderService mail;
+    private final InvoiceGenerator pdf;
 
-    private final ObjectMapper objectMapper;
-
-    private final MailSenderService mailSenderService;
-
-    private final InvoiceGenerator invoicePdfGenerator;
-
-    @JmsListener(destination = "demo.queue")
-    public void read(final Message jsonMessage) throws JMSException, JsonProcessingException {
-
-        if(!jsonMessage.propertyExists(AppConstant.TYPE)){
-            log.warn("Property : {} is not informed in JMS Message: {}",AppConstant.TYPE,jsonMessage);
-            return;
-        }
-
-        String type = jsonMessage.getStringProperty(AppConstant.TYPE);
-
-        if(!type.contains("InvoiceShoppingCart")){
-            log.warn("Type request: {} is not possible convert to: {}",type, InvoiceShoppingCartDto.class.getSimpleName());
-            return;
-        }
-
-        String request = jsonMessage.getBody(String.class);
-
-        InvoiceShoppingCartDto invoiceShoppingCartDto = objectMapper.readValue(request, InvoiceShoppingCartDto.class);
-
-        log.info("Class: {}", invoiceShoppingCartDto);
-
-        final GeneratedFileDto pdfFile = invoicePdfGenerator.generate(invoiceShoppingCartDto);
-
-        mailSenderService.sendHtmlMailAsync(invoiceShoppingCartDto.getEmail(),"Demo de envio", EmailUtil.buildHtmlInvoice(invoiceShoppingCartDto), Optional.of(pdfFile));
+    @JmsListener(destination = "${active-mq.queue}")
+    public void read(Message message) throws JMSException {
+        reader.read(message, InvoiceShoppingCartDto.class).filter(InvoiceShoppingCartListener::valid)
+                .ifPresent(invoice -> mail.send(invoice.getEmail(), "Factura de tu compra",
+                        EmailUtil.buildHtmlInvoice(invoice), Optional.of(pdf.generate(invoice))));
     }
 
+    private static boolean valid(InvoiceShoppingCartDto invoice) {
+        return EmailConfig.validAddress(invoice.getEmail()) && invoice.getDatetime() != null
+                && invoice.getId() != null && !invoice.getId().isBlank() && invoice.getId().length() <= 100
+                && amount(invoice.getTotal()) && amount(invoice.getTotalTax()) && amount(invoice.getSubtotal())
+                && invoice.getProducts() != null && !invoice.getProducts().isEmpty()
+                && invoice.getProducts().size() <= 500
+                && invoice.getProducts().stream().allMatch(item -> item != null
+                    && item.getName() != null && item.getName().length() <= 255
+                    && amount(item.getPrice()) && amount(item.getSubtotal()) && amount(item.getQuantity()));
+    }
 
+    private static boolean amount(BigDecimal value) {
+        return value != null && value.precision() <= 32 && value.scale() >= -12 && value.scale() <= 16;
+    }
 }

@@ -1,83 +1,52 @@
 package com.shoppingcart.notification.user.listener;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.shoppingcart.notification.constant.AppConstant;
-import com.shoppingcart.notification.invoice.dto.InvoiceShoppingCartDto;
-import com.shoppingcart.notification.invoice.listener.InvoiceShoppingCartListener;
+import com.shoppingcart.notification.config.DeliveryEnabled;
+import com.shoppingcart.notification.config.EmailConfig;
+import com.shoppingcart.notification.config.MessageReader;
 import com.shoppingcart.notification.mail.MailSenderService;
 import com.shoppingcart.notification.user.dto.UserDto;
 import com.shoppingcart.notification.util.EmailUtil;
 import jakarta.jms.JMSException;
 import jakarta.jms.Message;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.net.URI;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jms.annotation.JmsListener;
 import org.springframework.stereotype.Component;
 
-import java.util.Optional;
-
-@Slf4j
 @Component
-@RequiredArgsConstructor
+@DeliveryEnabled
 public class UserListener {
+    private final MessageReader reader;
+    private final MailSenderService mail;
+    private final String base;
 
-    private final ObjectMapper objectMapper;
-
-    private final MailSenderService mailSenderService;
-
-    @JmsListener(destination = "password-recovery-queue")
-    public void read(final Message jsonMessage) throws JMSException, JsonProcessingException {
-
-        if (!jsonMessage.propertyExists(AppConstant.TYPE)) {
-            log.warn("Property : {} is not informed in JMS Message: {}", AppConstant.TYPE, jsonMessage);
-            return;
+    public UserListener(MessageReader reader, MailSenderService mail,
+                        @Value("${notification.mail.reset-url}") URI resetUrl) {
+        this.reader = reader;
+        this.mail = mail;
+        boolean local = "http".equals(resetUrl.getScheme()) &&
+                ("127.0.0.1".equals(resetUrl.getHost()) || "localhost".equals(resetUrl.getHost()));
+        if (resetUrl.getHost() == null || resetUrl.getQuery() != null || resetUrl.getFragment() != null
+                || resetUrl.getUserInfo() != null || (!local && !"https".equals(resetUrl.getScheme()))) {
+            throw new IllegalStateException("RESET_URL debe ser HTTPS o una URL local.");
         }
-
-        String type = jsonMessage.getStringProperty(AppConstant.TYPE);
-
-        if(!type.contains(UserDto.class.getSimpleName())){
-            log.warn("Type request: {} is not possible convert to: {}",type, UserDto.class.getSimpleName());
-            return;
-        }
-
-        String request = jsonMessage.getBody(String.class);
-
-        UserDto user = objectMapper.readValue(request, UserDto.class);
-
-        log.info("Class: {}", user);
-
-
-
-        mailSenderService.sendHtmlMailAsync(user.getEmail(), "RECUPERACIÓN DE CONTRASEÑA", EmailUtil.buildPasswordResetEmail(user,"http://localhost:8083/reset-password/"+user.getToken()), Optional.empty());
-
+        this.base = resetUrl.toASCIIString().replaceFirst("/+$", "");
     }
 
-
-
-    @JmsListener(destination = "password-changed-queue")
-    public void readPasswordChanged(final Message jsonMessage) throws JMSException, JsonProcessingException {
-
-        if (!jsonMessage.propertyExists(AppConstant.TYPE)) {
-            log.warn("Property : {} is not informed in JMS Message: {}", AppConstant.TYPE, jsonMessage);
-            return;
-        }
-
-        String type = jsonMessage.getStringProperty(AppConstant.TYPE);
-
-        if(!type.contains(UserDto.class.getSimpleName())){
-            log.warn("Type request: {} is not possible convert to: {}",type, UserDto.class.getSimpleName());
-            return;
-        }
-
-        String request = jsonMessage.getBody(String.class);
-
-        UserDto user = objectMapper.readValue(request, UserDto.class);
-
-        log.info("Class: {}", user);
-
-        mailSenderService.sendHtmlMailAsync(user.getEmail(), "CONTRASEÑA CAMBIADA", EmailUtil.buildPasswordChangeEmail(user),Optional.empty());
+    @JmsListener(destination = "${active-mq.recovery-queue}")
+    public void read(Message message) throws JMSException {
+        reader.read(message, UserDto.class)
+                .filter(user -> EmailConfig.validAddress(user.getEmail()))
+                .filter(user -> user.getToken() != null && user.getToken().matches("[A-Za-z0-9_-]{16,256}"))
+                .ifPresent(user -> mail.send(user.getEmail(), "Recuperación de contraseña",
+                        EmailUtil.buildPasswordResetEmail(user, base + "/" + user.getToken()), Optional.empty()));
     }
 
-
+    @JmsListener(destination = "${active-mq.changed-queue}")
+    public void readPasswordChanged(Message message) throws JMSException {
+        reader.read(message, UserDto.class).filter(user -> EmailConfig.validAddress(user.getEmail()))
+                .ifPresent(user -> mail.send(user.getEmail(), "Contraseña cambiada",
+                        EmailUtil.buildPasswordChangeEmail(user), Optional.empty()));
+    }
 }

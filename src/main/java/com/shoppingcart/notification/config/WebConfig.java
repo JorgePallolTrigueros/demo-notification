@@ -1,27 +1,23 @@
 package com.shoppingcart.notification.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-@Configuration
+@Configuration(proxyBeanMethods = false)
+@Profile("!externo")
 public class WebConfig implements WebMvcConfigurer {
+
+    @Value("${CORS_ORIGIN:http://localhost:4200}")
+    private String origin;
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/**")
-                .allowedOrigins("http://localhost:4200") // Cambia esto a los orígenes que necesites
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH")
-                .allowedHeaders("*")
-                .allowCredentials(true);
-    }
-
-
-    @Override
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        registry
-                .addResourceHandler("/uploads/**")
-                .addResourceLocations("file:uploads/");
+        if (!origin.isBlank() && !origin.contains("*")) {
+            registry.addMapping("/v1/notification/**").allowedOrigins(origin)
+                    .allowedMethods("GET", "POST").allowedHeaders("Content-Type");
+        }
     }
 }

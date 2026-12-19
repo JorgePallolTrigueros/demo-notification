@@ -1,0 +1,32 @@
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+notification:
+  service-key: ${SERVICE_KEY}
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    sender: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    stock-email: ${STOCK_EMAIL:}
+    reset-url: ${RESET_URL:http://127.0.0.1:8083/reset-password}
+
+active-mq:
+  broker-url: ${ACTIVEMQ_URL:}
+  username: ${ACTIVEMQ_USER:}
+  password: ${ACTIVEMQ_PASSWORD:}
+  queue: ${INVOICE_QUEUE:demo.queue}
+  product-low-stock-queue: ${PRODUCT_LOW_STOCK_QUEUE:product.low-stock.queue}
+  recovery-queue: ${PASSWORD_RECOVERY_QUEUE:password-recovery-queue}
+  changed-queue: ${PASSWORD_CHANGED_QUEUE:password-changed-queue}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

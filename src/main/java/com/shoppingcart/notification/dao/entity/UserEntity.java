@@ -2,31 +2,18 @@ package com.shoppingcart.notification.dao.entity;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.validation.constraints.NotNull;
-import lombok.Data;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
+import org.hibernate.annotations.Immutable;
 
-import java.util.Date;
-
-@Data
-@Entity(name = "user")
+// Solo hace falta la clave de la cuenta administrada por el servicio de usuarios.
+@Getter
+@Setter
+@Immutable
+@Entity
+@Table(name = "user")
 public class UserEntity {
-
     @Id
-    @NotNull
     private String email;
-
-    @NotNull
-    private String name;
-
-    @NotNull
-    private String phoneNumber;
-
-    @NotNull
-    private String address;
-
-    @NotNull
-    private String password;
-
-    private Date createdAt;
-
 }
