@@ -1,20 +1,25 @@
 package com.shoppingcart.notification.dao.repository;
 
 import com.shoppingcart.notification.dao.entity.CampaignEntity;
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import org.springframework.stereotype.Repository;
 
-import java.util.List;
+public interface CampaignRepository extends JpaRepository<CampaignEntity, Long> {
 
-@Repository
-public interface CampaignRepository extends JpaRepository<CampaignEntity,Long > {
+    List<CampaignEntity> findAllByEnabled(boolean enabled);
 
-    @Query("SELECT c FROM CampaignEntity c WHERE c.enabled = :enabled")
-    List<CampaignEntity> findAllEnabledCampaigns(final boolean enabled);
+    @Query("""
+            select c from CampaignEntity c
+            where c.enabled = true and (c.endedAt is null or c.endedAt > current_timestamp)
+            """)
+    List<CampaignEntity> active();
 
-    @Query("SELECT c FROM CampaignEntity c JOIN c.users u WHERE u.id = :userId AND c.enabled = true")
+    @Query("""
+            select distinct c from CampaignEntity c join c.users u
+            where u.email = :userId and c.enabled = true
+            and (c.endedAt is null or c.endedAt > current_timestamp)
+            """)
     List<CampaignEntity> findByUserId(@Param("userId") String userId);
-
 }
